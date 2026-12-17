@@ -1,0 +1,434 @@
+import { callLocal, completeChat, type CompleteResult } from "@/lib/bary/complete";
+import { PROVIDER_LABEL, utcDay } from "@/lib/bary/catalog";
+import {
+  allowCall,
+  analyze,
+  applyAction,
+  estimateNeurons,
+  estimateTokens,
+  isConfigured,
+  manifest,
+  nextReflex,
+  parseActions,
+  rankProviders,
+  temperature,
+  weightedGhost,
+} from "@/lib/bary/policy";
+import { useBary } from "@/lib/bary/store";
+import type { ChatMessage, ProviderId, TraceEvent, VFile } from "@/lib/bary/types";
+
+let controller: AbortController | null = null;
+
+export function stopRun() {
+  controller?.abort();
+}
+
+function uid(): string {
+  return `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function push(event: TraceEvent) {
+  useBary.setState((state) => ({ events: [...state.events, event].slice(-80), status: statusFor(event, state.status) }));
+}
+
+function statusFor(event: TraceEvent, previous: string): string {
+  if (event.kind === "round") return `${PROVIDER_LABEL[event.provider]} · ${event.model}`;
+  if (event.kind === "tool") return event.detail.slice(0, 80);
+  if (event.kind === "halt" || event.kind === "done" || event.kind === "reflex" || event.kind === "note") {
+    return event.text.slice(0, 80);
+  }
+  return previous;
+}
+
+function errText(error: unknown, secret: string): string {
+  const message =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === "object" && "message" in error && typeof error.message === "string"
+        ? error.message
+        : "The call failed.";
+  return secret ? message.split(secret).join("…") : message;
+}
+
+export async function runGoal() {
+  const start = useBary.getState();
+  if (start.running) return;
+  const goal = start.goal.trim();
+  if (!goal) {
+    push({ id: uid(), kind: "halt", text: "Write a goal first." });
+    return;
+  }
+  controller = new AbortController();
+  useBary.setState({ running: true, status: "Routing" });
+  push({ id: uid(), kind: "you", text: goal });
+  if (/\b(always|never)\b/i.test(goal)) {
+    useBary.setState((state) => ({
+      ghost: [
+        ...state.ghost,
+        { id: uid(), at: new Date().toISOString(), kind: "preference" as const, content: goal.slice(0, 200) },
+      ].slice(-80),
+    }));
+  }
+  try {
+    await loop(goal, controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) push({ id: uid(), kind: "halt", text: errText(error, "") });
+  } finally {
+    controller = null;
+    useBary.setState({ running: false });
+  }
+}
+
+async function loop(goal: string, signal: AbortSignal) {
+  const history: ChatMessage[] = [{ role: "user", content: goal }];
+  let nudged = false;
+  let errors = 0;
+  const maxRounds = useBary.getState().settings.maxRounds;
+
+  for (let round = 1; round <= maxRounds; round += 1) {
+    if (signal.aborted) {
+      push({ id: uid(), kind: "halt", text: "Stopped." });
+      return;
+    }
+    const state = useBary.getState();
+    const profile = analyze(goal, history.length);
+    const configured = (Object.keys(state.providers) as ProviderId[]).filter((id) => isConfigured(id, state.providers[id]));
+    if (!configured.length) {
+      push({
+        id: uid(),
+        kind: "halt",
+        text: "No provider is ready. Add a key under Keys, or rehearse the loop without a model.",
+      });
+      return;
+    }
+    const ranked = rankProviders(profile, state.settings.route, state.settings.preferLocalForCode, configured);
+    const choice = pickAffordable(ranked.order, goal, history);
+    if (!choice) {
+      push({ id: uid(), kind: "halt", text: "Every ready provider is at its free-tier cap. Counters reset at 00:00 UTC." });
+      return;
+    }
+    const cfg = state.providers[choice.provider];
+    push({
+      id: uid(),
+      kind: "round",
+      provider: choice.provider,
+      model: cfg.model,
+      zone: ranked.zone.toUpperCase(),
+      temp: profile.temp.toUpperCase(),
+      reason: choice.reason ? `${ranked.reason} ${choice.reason}` : ranked.reason,
+    });
+
+    const messages: ChatMessage[] = [
+      { role: "system", content: systemPrompt(state.files, state.ghost, choice.provider, cfg.model) },
+      ...compact(history),
+    ];
+
+    let result: CompleteResult;
+    try {
+      result = await dispatch(choice.provider, cfg, temperature(profile.temp), state.settings.maxTokens, messages, signal);
+    } catch (error) {
+      if (signal.aborted) {
+        push({ id: uid(), kind: "halt", text: "Stopped." });
+        return;
+      }
+      push({ id: uid(), kind: "halt", text: errText(error, cfg.apiKey) });
+      return;
+    }
+
+    record(choice.provider, result.promptTokens, result.completionTokens);
+    const actions = parseActions(result.content);
+    const reflex = nextReflex(actions.length, nudged, errors);
+    if (reflex === "nudge") {
+      nudged = true;
+      history.push({ role: "assistant", content: result.content.slice(0, 400) });
+      history.push({
+        role: "user",
+        content: "Reflex: no actions found. Reply with JSON actions only. Write the files, then done.",
+      });
+      push({ id: uid(), kind: "reflex", text: "No actions in that reply. One nudge, then it stops." });
+      continue;
+    }
+    if (reflex === "stop") {
+      push({
+        id: uid(),
+        kind: "halt",
+        text: errors >= 3 ? "Three tool errors in a row. Stopped so the daily cap survives." : "No actions after the nudge. Stopped.",
+      });
+      if (result.content.trim()) push({ id: uid(), kind: "note", text: result.content.trim().slice(0, 700) });
+      return;
+    }
+
+    history.push({ role: "assistant", content: `actions:${actions.map((action) => action.tool).join(",")}` });
+    let files = useBary.getState().files;
+    let ghost = useBary.getState().ghost;
+    let done = false;
+    let wrote = false;
+    const notes: string[] = [];
+    for (const action of actions) {
+      const applied = applyAction(files, ghost, action, new Date().toISOString());
+      files = applied.files;
+      ghost = applied.ghost;
+      notes.push(applied.result.detail);
+      errors = applied.result.ok ? 0 : errors + 1;
+      if ((action.tool === "write_file" || action.tool === "edit_file") && applied.result.ok) wrote = true;
+      if (applied.result.done) done = true;
+      push({ id: uid(), kind: "tool", tool: action.tool, detail: applied.result.detail.slice(0, 500), ok: applied.result.ok });
+      if (errors >= 3) break;
+    }
+    useBary.setState({ files, ghost, activePath: files.find((file) => file.path === "index.html")?.path ?? files[0]?.path ?? null });
+    const clipped = result.finishReason === "length" ? " Output hit the token cap — continue with edit_file." : "";
+    history.push({ role: "user", content: `Results:\n${notes.join("\n")}`.slice(0, 4000) + clipped });
+
+    if (errors >= 3) {
+      push({ id: uid(), kind: "halt", text: "Three tool errors in a row. Stopped so the daily cap survives." });
+      return;
+    }
+    if (done && !wrote && files.length === 0 && !nudged && /build|page|html|app|site|tracker|write/i.test(goal)) {
+      nudged = true;
+      history.push({ role: "user", content: "Reflex: you called done but the project is empty. Write the files." });
+      push({ id: uid(), kind: "reflex", text: "Done was called on an empty project. Sending it back once." });
+      continue;
+    }
+    if (done) {
+      const summary = [...actions].reverse().find((action) => action.tool === "done");
+      const text = summary && summary.tool === "done" ? summary.summary || "Done." : "Done.";
+      push({ id: uid(), kind: "done", text });
+      useBary.setState((current) => ({
+        ghost: [...current.ghost, { id: uid(), at: new Date().toISOString(), kind: "success" as const, content: text.slice(0, 240) }].slice(-80),
+      }));
+      return;
+    }
+  }
+  push({ id: uid(), kind: "halt", text: "Round cap reached. Raise rounds only if you can spare the requests." });
+}
+
+function pickAffordable(order: ProviderId[], goal: string, history: ChatMessage[]) {
+  const state = useBary.getState();
+  let skipped = "";
+  for (const provider of order) {
+    const cfg = { ...state.providers[provider] };
+    if (provider === "openrouter" && state.settings.openrouterBoost) cfg.rpd = Math.max(cfg.rpd, 1000);
+    const chars = goal.length + history.reduce((sum, message) => sum + message.content.length, 0) + 700;
+    const estTokens = estimateTokens(chars, state.settings.maxTokens);
+    const gate = allowCall(usageFor(provider), cfg, estTokens, estimateNeurons(cfg, estTokens, state.settings.maxTokens));
+    if (gate.ok) return { provider, reason: provider === order[0] ? "" : skipped };
+    skipped = `${PROVIDER_LABEL[provider]} skipped: ${gate.reason}`;
+  }
+  return null;
+}
+
+function usageFor(id: ProviderId) {
+  const state = useBary.getState();
+  if (state.ledger.day === utcDay()) return state.ledger.providers[id];
+  return { requests: 0, tokens: 0, neurons: 0, stamps: [] };
+}
+
+function record(provider: ProviderId, promptTokens: number, completionTokens: number) {
+  const now = Date.now();
+  useBary.setState((state) => {
+    const day = utcDay();
+    const blank = { requests: 0, tokens: 0, neurons: 0, stamps: [] as { t: number; tokens: number; neurons: number }[] };
+    const providers = state.ledger.day === day ? state.ledger.providers : {
+      groq: { ...blank },
+      openrouter: { ...blank },
+      cloudflare: { ...blank },
+      local: { ...blank },
+    };
+    const usage = providers[provider];
+    const tokens = promptTokens + completionTokens;
+    const neurons = estimateNeurons(state.providers[provider], promptTokens, completionTokens);
+    const stamps = [...usage.stamps.filter((stamp) => stamp.t >= now - 60_000), { t: now, tokens, neurons }];
+    return {
+      ledger: {
+        day,
+        providers: { ...providers, [provider]: { requests: usage.requests + 1, tokens: usage.tokens + tokens, neurons: usage.neurons + neurons, stamps } },
+      },
+    };
+  });
+}
+
+async function dispatch(
+  provider: ProviderId,
+  cfg: ReturnType<typeof useBary.getState>["providers"][ProviderId],
+  temp: number,
+  maxTokens: number,
+  messages: ChatMessage[],
+  signal?: AbortSignal,
+): Promise<CompleteResult> {
+  if (provider === "local") {
+    return callLocal({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, temperature: temp, maxTokens, messages, signal });
+  }
+  return completeChat({
+    data: { provider, apiKey: cfg.apiKey, accountId: cfg.accountId, model: cfg.model, temperature: temp, maxTokens, messages },
+    signal,
+  });
+}
+
+function systemPrompt(files: VFile[], ghost: ReturnType<typeof useBary.getState>["ghost"], provider: ProviderId, model: string): string {
+  return [
+    "You are Bary, a file harness. Change the project only with JSON actions. No prose, no markdown.",
+    '{"tool":"write_file","path":"index.html","content":"..."}',
+    '{"tool":"read_file","path":"..."} {"tool":"edit_file","path":"...","find":"exact","replace":"exact"}',
+    '{"tool":"list_files"} {"tool":"grep","query":"..."}',
+    '{"tool":"remember","kind":"decision","content":"..."} {"tool":"done","summary":"one line"}',
+    "Remember kinds: decision, failure, emergence, preference. Finish in few rounds. Write complete files. find must match once.",
+    `Using ${provider} / ${model}.`,
+    weightedGhost(ghost, 500),
+    `Files:\n${manifest(files)}`,
+  ].join("\n");
+}
+
+function compact(history: ChatMessage[]): ChatMessage[] {
+  if (history.length <= 8) return history;
+  return [history[0], ...history.slice(-6)];
+}
+
+export function rehearse() {
+  const state = useBary.getState();
+  if (state.running) return;
+  const goal = state.goal.trim() || "A quiet one-page site";
+  const safe = goal.replace(/[&<>]/g, (ch) => ({ "&": "&", "<": "<", ">": ">" })[ch] ?? ch);
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rehearsal</title><body style="margin:0;background:#141210;color:#f3eadc;font-family:Georgia,serif"><main style="max-width:36rem;margin:0 auto;padding:3rem 1.25rem"><p style="letter-spacing:.14em;text-transform:uppercase;font:600 .72rem/1 sans-serif;color:#e08a4f">Rehearsal</p><h1 style="font-weight:500;font-size:2.4rem;line-height:1.05;margin:.4rem 0 1rem">The harness wrote this without calling a model.</h1><p style="font-size:1.05rem;line-height:1.5;color:#a39886">${safe}</p></main></body></html>`;
+  push({ id: uid(), kind: "you", text: goal });
+  push({ id: uid(), kind: "note", text: "Rehearsal. No provider was called. This is the shape of a run, not a model." });
+  push({
+    id: uid(),
+    kind: "round",
+    provider: "local",
+    model: "rehearsal",
+    zone: "LOCAL",
+    temp: "STABILIZE",
+    reason: "Dry run, so you can see the loop before spending a request.",
+  });
+  const applied = applyAction(state.files, state.ghost, { tool: "write_file", path: "index.html", content: page }, new Date().toISOString());
+  useBary.setState({ files: applied.files, activePath: "index.html", preview: true, tab: "files" });
+  push({ id: uid(), kind: "tool", tool: "write_file", detail: applied.result.detail, ok: true });
+  push({ id: uid(), kind: "done", text: "Rehearsal page is in Files. Add a key and run the same goal for a real pass." });
+}
+
+export async function runQuinn() {
+  await side("quinn");
+}
+
+export async function runShake() {
+  await side("shake");
+}
+
+async function side(kind: "quinn" | "shake") {
+  const state = useBary.getState();
+  if (state.running) return;
+  const configured = (Object.keys(state.providers) as ProviderId[]).filter((id) => isConfigured(id, state.providers[id]));
+  if (!configured.length) {
+    push({ id: uid(), kind: "halt", text: "Quinn and Shake need a ready provider." });
+    return;
+  }
+  controller = new AbortController();
+  useBary.setState({ running: true, status: kind === "quinn" ? "Quinn" : "Shake" });
+  try {
+    if (kind === "quinn") await quinn(configured, controller.signal);
+    else await shake(configured, controller.signal);
+  } catch (error) {
+    if (!controller.signal.aborted) push({ id: uid(), kind: "halt", text: errText(error, "") });
+  } finally {
+    controller = null;
+    useBary.setState({ running: false });
+  }
+}
+
+async function quinn(configured: ProviderId[], signal: AbortSignal) {
+  const state = useBary.getState();
+  const profile = analyze(state.goal || "review the project", 2);
+  const ranked = rankProviders(profile, state.settings.route, state.settings.preferLocalForCode, configured);
+  const choice = pickAffordable(ranked.order, state.goal, []);
+  if (!choice) {
+    push({ id: uid(), kind: "halt", text: "No budget left for a Quinn pass." });
+    return;
+  }
+  const cfg = state.providers[choice.provider];
+  const files = state.files.slice(0, 3).map((file) => `## ${file.path}\n${file.content.slice(0, 1500)}`).join("\n");
+  const result = await dispatch(choice.provider, cfg, 0.2, Math.min(400, state.settings.maxTokens), [
+    {
+      role: "system",
+      content: 'You are Quinn, a QA pass. Do not rewrite files. Reply with one JSON object: {"tool":"done","summary":"..."} or {"tool":"remember","kind":"failure","content":"..."}.',
+    },
+    { role: "user", content: `Goal: ${state.goal.slice(0, 400)}\n${files || "(empty project)"}` },
+  ], signal);
+  record(choice.provider, result.promptTokens, result.completionTokens);
+  const actions = parseActions(result.content);
+  if (!actions.length) {
+    push({ id: uid(), kind: "note", text: result.content.slice(0, 700) || "Quinn returned nothing usable." });
+    return;
+  }
+  let ghost = useBary.getState().ghost;
+  for (const action of actions) {
+    if (action.tool !== "remember" && action.tool !== "done") continue;
+    const applied = applyAction(useBary.getState().files, ghost, action, new Date().toISOString());
+    ghost = applied.ghost;
+    if (action.tool === "done") push({ id: uid(), kind: "done", text: applied.result.detail });
+    else push({ id: uid(), kind: "tool", tool: "remember", detail: applied.result.detail, ok: true });
+  }
+  useBary.setState({ ghost });
+}
+
+async function shake(configured: ProviderId[], signal: AbortSignal) {
+  if (configured.length < 2) {
+    push({ id: uid(), kind: "halt", text: "Shake needs two ready providers. It spends one request on each." });
+    return;
+  }
+  const state = useBary.getState();
+  const affordable = configured.filter((id) => pickAffordable([id], state.goal, []));
+  if (affordable.length < 2) {
+    push({ id: uid(), kind: "halt", text: "Shake needs two providers that still have budget today." });
+    return;
+  }
+  const [leftId, rightId] = affordable.slice(0, 2);
+  const prompt = `In 70 words, which files would you create for this task and what is the risk? No code.\n${state.goal.slice(0, 500)}`;
+  const messages: ChatMessage[] = [
+    { role: "system", content: "Answer briefly. No JSON." },
+    { role: "user", content: prompt },
+  ];
+  const [left, right] = await Promise.all([
+    dispatch(leftId, state.providers[leftId], 0.4, 220, messages, signal),
+    dispatch(rightId, state.providers[rightId], 0.4, 220, messages, signal),
+  ]);
+  record(leftId, left.promptTokens, left.completionTokens);
+  record(rightId, right.promptTokens, right.completionTokens);
+  push({
+    id: uid(),
+    kind: "globe",
+    leftName: `${PROVIDER_LABEL[leftId]} · ${state.providers[leftId].model}`,
+    rightName: `${PROVIDER_LABEL[rightId]} · ${state.providers[rightId].model}`,
+    left: left.content.slice(0, 900),
+    right: right.content.slice(0, 900),
+    consensus: consensus(left.content, right.content),
+  });
+}
+
+function consensus(a: string, b: string): string {
+  const words = (text: string) => new Set(text.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word.length > 4));
+  const left = words(a);
+  const shared = [...words(b)].filter((word) => left.has(word)).slice(0, 8);
+  return shared.length ? `Shared themes: ${shared.join(", ")}` : "No shared theme words. Read both and pick.";
+}
+
+export async function testProvider(id: ProviderId): Promise<string> {
+  const state = useBary.getState();
+  if (state.running) return "A run is already going.";
+  const cfg = state.providers[id];
+  if (!isConfigured(id, cfg)) return "Finish the fields for this provider first.";
+  const limits = { ...cfg };
+  if (id === "openrouter" && state.settings.openrouterBoost) limits.rpd = Math.max(limits.rpd, 1000);
+  const gate = allowCall(usageFor(id), limits, 64, estimateNeurons(limits, 32, 32));
+  if (!gate.ok) return gate.reason;
+  useBary.setState({ running: true, status: "Testing key" });
+  try {
+    const result = await dispatch(id, cfg, 0, 32, [{ role: "user", content: "Reply with exactly: ready" }]);
+    record(id, result.promptTokens, result.completionTokens);
+    const said = result.content.trim().slice(0, 140) || "(empty reply)";
+    return `Reached ${cfg.model}. It said: ${said}`;
+  } catch (error) {
+    return errText(error, cfg.apiKey);
+  } finally {
+    useBary.setState({ running: false, status: "" });
+  }
+}

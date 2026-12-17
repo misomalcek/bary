@@ -1,0 +1,3 @@
+rust-based byok&local ai builderbot (groq, cloudflare, openrouter api or local ip endpoint .. similar to dots, muse and oder builder bots ..like yourself. but neater,.. rust native harnes, blazing fast, reflexive loops. full autonomous high fidelity coding and builder app.
+
+This conversation belongs to a Grok project. The project's files are mounted at `/workspace/artifacts` — look there for user-provided sources before concluding the workspace has no project files. Files written there persist to the project across conversations.

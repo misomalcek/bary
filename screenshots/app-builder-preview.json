@@ -1,0 +1,36 @@
+{
+  "url": "http://127.0.0.1:8080/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "Bary",
+      "hasCanvas": false,
+      "bodyTextLen": 407,
+      "bodyTextHash": "9a751e533bd5d4b863f52351edb85a7961aa26bf014ccecefe30df7453f6f89a",
+      "bodyTextPrefix": "Bary reflexive builder Local New Bench Files Ghost Keys The loop",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "Bary",
+      "hasCanvas": false,
+      "bodyTextLen": 407,
+      "bodyTextHash": "fc5f7c7cad9880e0c657121c20a24b60b877e801cff65ee59cb509187ef816fa",
+      "bodyTextPrefix": "Bary reflexive builder Local New The loop writes files, then sto",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/app-builder-preview-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/app-builder-preview.json"
+}

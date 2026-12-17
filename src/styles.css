@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #141210;
+  --color-surface: #1e1b17;
+  --color-surface-2: #28241e;
+  --color-fg: #f3eadc;
+  --color-muted: #a39886;
+  --color-copper: #e08a4f;
+  --color-copper-ink: #1a100c;
+  --color-danger: #e07a70;
+  --color-line: #322c26;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "IBM Plex Sans", "Segoe UI", sans-serif;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.75rem;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  html {
+    color-scheme: dark;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100%;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+  }
+
+  ::selection {
+    background: var(--color-copper);
+    color: var(--color-copper-ink);
+  }
+}
+
+@keyframes bary-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.bary-live {
+  animation: bary-pulse 1.4s ease-in-out infinite;
+}
+
+.tabbar {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bary-live {
+    animation: none;
+  }
+}

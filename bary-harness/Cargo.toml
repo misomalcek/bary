@@ -1,0 +1,8 @@
+[package]
+name = "bary-harness"
+version = "0.1.0"
+edition = "2021"
+description = "Policy core for Bary: weaver routing, free-tier budget, ghost weight, reflex cap."
+license = "MIT"
+
+[dependencies]

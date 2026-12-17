@@ -1,0 +1,194 @@
+[
+  {
+    "name": "actions.rs",
+    "path": "shared/src/actions.rs",
+    "sha": "5d299a35a7b5a5aa96900679fcaa9ad25fd351dc",
+    "size": 5456,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/actions.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/actions.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/5d299a35a7b5a5aa96900679fcaa9ad25fd351dc",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/actions.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/actions.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/5d299a35a7b5a5aa96900679fcaa9ad25fd351dc",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/actions.rs"
+    }
+  },
+  {
+    "name": "barycentrum.rs",
+    "path": "shared/src/barycentrum.rs",
+    "sha": "258d5fe84dfa53ae49b0f42c6c2c46bd2edc8138",
+    "size": 3621,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/barycentrum.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/barycentrum.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/258d5fe84dfa53ae49b0f42c6c2c46bd2edc8138",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/barycentrum.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/barycentrum.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/258d5fe84dfa53ae49b0f42c6c2c46bd2edc8138",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/barycentrum.rs"
+    }
+  },
+  {
+    "name": "context.rs",
+    "path": "shared/src/context.rs",
+    "sha": "d8504b4dea494e99b493e8df658d2412d98d5938",
+    "size": 5584,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/context.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/context.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/d8504b4dea494e99b493e8df658d2412d98d5938",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/context.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/context.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/d8504b4dea494e99b493e8df658d2412d98d5938",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/context.rs"
+    }
+  },
+  {
+    "name": "ghost.rs",
+    "path": "shared/src/ghost.rs",
+    "sha": "a3ccee81b4d21921d88c2fc6f9840f5eca382e51",
+    "size": 7659,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/ghost.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/ghost.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/a3ccee81b4d21921d88c2fc6f9840f5eca382e51",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/ghost.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/ghost.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/a3ccee81b4d21921d88c2fc6f9840f5eca382e51",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/ghost.rs"
+    }
+  },
+  {
+    "name": "git.rs",
+    "path": "shared/src/git.rs",
+    "sha": "07cdbbdb0f1d0b56abc0aadf0bd54d61dffc1cef",
+    "size": 6584,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/git.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/git.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/07cdbbdb0f1d0b56abc0aadf0bd54d61dffc1cef",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/git.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/git.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/07cdbbdb0f1d0b56abc0aadf0bd54d61dffc1cef",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/git.rs"
+    }
+  },
+  {
+    "name": "lib.rs",
+    "path": "shared/src/lib.rs",
+    "sha": "a3041eb67ed3a9ede9920d257586eac5e8a79670",
+    "size": 181,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/lib.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/lib.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/a3041eb67ed3a9ede9920d257586eac5e8a79670",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/lib.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/lib.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/a3041eb67ed3a9ede9920d257586eac5e8a79670",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/lib.rs"
+    }
+  },
+  {
+    "name": "models",
+    "path": "shared/src/models",
+    "sha": "5f2888d110f4068ba9642da35e722bdb42b79c6d",
+    "size": 0,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/models?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/tree/main/shared/src/models",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/trees/5f2888d110f4068ba9642da35e722bdb42b79c6d",
+    "download_url": null,
+    "type": "dir",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/models?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/trees/5f2888d110f4068ba9642da35e722bdb42b79c6d",
+      "html": "https://github.com/misomalcek/atauri/tree/main/shared/src/models"
+    }
+  },
+  {
+    "name": "prompt.rs",
+    "path": "shared/src/prompt.rs",
+    "sha": "7d58c2f6e8f2a923aa35ce17024dddec01d9d69f",
+    "size": 6520,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/prompt.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/prompt.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/7d58c2f6e8f2a923aa35ce17024dddec01d9d69f",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/prompt.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/prompt.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/7d58c2f6e8f2a923aa35ce17024dddec01d9d69f",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/prompt.rs"
+    }
+  },
+  {
+    "name": "qdrant.rs",
+    "path": "shared/src/qdrant.rs",
+    "sha": "3a3a0f84f68e8c8621be4eeed992863fc6e592ce",
+    "size": 25225,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/qdrant.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/qdrant.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/3a3a0f84f68e8c8621be4eeed992863fc6e592ce",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/qdrant.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/qdrant.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/3a3a0f84f68e8c8621be4eeed992863fc6e592ce",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/qdrant.rs"
+    }
+  },
+  {
+    "name": "quinn.rs",
+    "path": "shared/src/quinn.rs",
+    "sha": "5c1825ee02f5d36d52f865e8da57e41c4f30973f",
+    "size": 9617,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/quinn.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/quinn.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/5c1825ee02f5d36d52f865e8da57e41c4f30973f",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/quinn.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/quinn.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/5c1825ee02f5d36d52f865e8da57e41c4f30973f",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/quinn.rs"
+    }
+  },
+  {
+    "name": "router.rs",
+    "path": "shared/src/router.rs",
+    "sha": "fa04ac1ee2d4ae0de11d444aa2b1568528396000",
+    "size": 15270,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/router.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/router.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/fa04ac1ee2d4ae0de11d444aa2b1568528396000",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/router.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/router.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/fa04ac1ee2d4ae0de11d444aa2b1568528396000",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/router.rs"
+    }
+  },
+  {
+    "name": "snowglobe.rs",
+    "path": "shared/src/snowglobe.rs",
+    "sha": "86633640febab44cb8cef5637f859fe2f231498a",
+    "size": 6058,
+    "url": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/snowglobe.rs?ref=main",
+    "html_url": "https://github.com/misomalcek/atauri/blob/main/shared/src/snowglobe.rs",
+    "git_url": "https://api.github.com/repos/misomalcek/atauri/git/blobs/86633640febab44cb8cef5637f859fe2f231498a",
+    "download_url": "https://raw.githubusercontent.com/misomalcek/atauri/main/shared/src/snowglobe.rs",
+    "type": "file",
+    "_links": {
+      "self": "https://api.github.com/repos/misomalcek/atauri/contents/shared/src/snowglobe.rs?ref=main",
+      "git": "https://api.github.com/repos/misomalcek/atauri/git/blobs/86633640febab44cb8cef5637f859fe2f231498a",
+      "html": "https://github.com/misomalcek/atauri/blob/main/shared/src/snowglobe.rs"
+    }
+  }
+]
