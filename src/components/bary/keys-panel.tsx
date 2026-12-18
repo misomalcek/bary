@@ -6,6 +6,13 @@ import type { ProviderId } from "@/lib/bary/types";
 
 const inputClass = "w-full min-h-11 rounded-md border border-line bg-bg px-3 text-base text-fg outline-none focus:border-copper";
 
+const ENV_NAME: Record<ProviderId, string> = {
+  groq: "GROQ_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  cloudflare: "CLOUDFLARE_API_TOKEN",
+  local: "",
+};
+
 export function KeysPanel() {
   const settings = useBary((state) => state.settings);
   const patchSettings = useBary((state) => state.patchSettings);
@@ -79,6 +86,11 @@ function ProviderCard({ id, used, model }: { id: ProviderId; used: number; model
     <article className="rounded-md border border-line bg-surface p-4">
       <h3 className="font-display text-2xl">{PROVIDER_LABEL[id]}</h3>
       <p className="mt-1 text-sm leading-relaxed text-muted">{blurb(id)}</p>
+      {cfg.serverEnv && !cfg.apiKey.trim() && id !== "local" ? (
+        <p className="mt-2 text-sm leading-relaxed text-copper">
+          Server key ready — the server holds {ENV_NAME[id]} in its environment. Leave the key field empty to use it; a pasted key overrides it.
+        </p>
+      ) : null}
       <div className="mt-3 flex flex-col gap-2">
         {id !== "local" ? (
           <label className="text-sm text-muted">

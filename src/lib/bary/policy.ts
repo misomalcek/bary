@@ -66,8 +66,10 @@ export function weavePrefersCloud(profile: Profile, preferLocalForCode: boolean)
 export function isConfigured(id: ProviderId, cfg: ProviderConfig): boolean {
   if (!cfg.model.trim()) return false;
   if (id === "local") return /^https?:\/\//.test(cfg.baseUrl.trim());
-  if (id === "cloudflare") return cfg.apiKey.trim().length >= 8 && /^[a-f0-9]{32}$/i.test(cfg.accountId.trim());
-  return cfg.apiKey.trim().length >= 8;
+  if (id === "cloudflare") {
+    return (cfg.apiKey.trim().length >= 8 || cfg.serverEnv === true) && (cfg.serverEnv === true || /^[a-f0-9]{32}$/i.test(cfg.accountId.trim()));
+  }
+  return cfg.apiKey.trim().length >= 8 || cfg.serverEnv === true;
 }
 
 export function rankProviders(
@@ -242,13 +244,18 @@ function toAction(record: Record<string, unknown>): Action | null {
 
 function extractJson(text: string): unknown[] {
   const values: unknown[] = [];
+  const fenced: Array<[number, number]> = [];
   const fence = /```(?:json)?\s*([\s\S]*?)```/g;
   let match: RegExpExecArray | null;
   while ((match = fence.exec(text))) {
+    fenced.push([match.index, match.index + match[0].length]);
     pushParsed(values, match[1] ?? "");
   }
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] !== "{") continue;
+    // Fenced blocks already parsed above — scanning them again would apply
+    // every fenced action twice (a repeated edit_file then fails its own find).
+    if (fenced.some(([start, end]) => i >= start && i < end)) continue;
     const end = scanObject(text, i);
     if (end < 0) continue;
     pushParsed(values, text.slice(i, end + 1));

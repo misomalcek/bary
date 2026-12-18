@@ -6,6 +6,7 @@ import { FilesPanel } from "@/components/bary/files-panel";
 import { KeysPanel } from "@/components/bary/keys-panel";
 import { MemoryPanel } from "@/components/bary/memory-panel";
 import { PROVIDER_LABEL, PROVIDER_ORDER, utcDay } from "@/lib/bary/catalog";
+import { serverKeyStatus } from "@/lib/bary/complete";
 import { isConfigured } from "@/lib/bary/policy";
 import { hydrateBary, persistBary, useBary, type Tab } from "@/lib/bary/store";
 
@@ -19,7 +20,19 @@ const TABS: { id: Tab; label: string; icon: typeof Files }[] = [
 export function BaryApp() {
   useEffect(() => {
     hydrateBary();
-    return useBary.subscribe((state) => persistBary(state));
+    const unsubscribe = useBary.subscribe((state) => persistBary(state));
+    // Mark providers the server can supply a key for (its own environment).
+    // Booleans only — the key itself never reaches the browser.
+    serverKeyStatus()
+      .then((status) => {
+        (Object.keys(status) as (keyof typeof status)[]).forEach((id) => {
+          if (status[id]) useBary.getState().patchProvider(id, { serverEnv: true });
+        });
+      })
+      .catch(() => {
+        /* no server relay reachable — browser keys still work */
+      });
+    return unsubscribe;
   }, []);
 
   const tab = useBary((state) => state.tab);

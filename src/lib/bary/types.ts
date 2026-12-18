@@ -25,6 +25,8 @@ export type Ledger = { day: string; providers: Record<ProviderId, Usage> };
 
 export type ProviderConfig = {
   apiKey: string;
+  /** True when the server itself holds a key in its environment (e.g. GROQ_API_KEY). The key never reaches the browser. */
+  serverEnv?: boolean;
   accountId: string;
   baseUrl: string;
   model: string;

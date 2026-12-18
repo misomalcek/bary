@@ -83,6 +83,7 @@ async function loop(goal: string, signal: AbortSignal) {
   const history: ChatMessage[] = [{ role: "user", content: goal }];
   let nudged = false;
   let errors = 0;
+  const down = new Set<ProviderId>();
   const maxRounds = useBary.getState().settings.maxRounds;
 
   for (let round = 1; round <= maxRounds; round += 1) {
@@ -102,9 +103,15 @@ async function loop(goal: string, signal: AbortSignal) {
       return;
     }
     const ranked = rankProviders(profile, state.settings.route, state.settings.preferLocalForCode, configured);
-    const choice = pickAffordable(ranked.order, goal, history);
+    const choice = pickAffordable(ranked.order.filter((id) => !down.has(id)), goal, history);
     if (!choice) {
-      push({ id: uid(), kind: "halt", text: "Every ready provider is at its free-tier cap. Counters reset at 00:00 UTC." });
+      push({
+        id: uid(),
+        kind: "halt",
+        text: down.size
+          ? "Every ready provider failed this run or is at its cap. Counters reset at 00:00 UTC."
+          : "Every ready provider is at its free-tier cap. Counters reset at 00:00 UTC.",
+      });
       return;
     }
     const cfg = state.providers[choice.provider];
@@ -130,6 +137,14 @@ async function loop(goal: string, signal: AbortSignal) {
       if (signal.aborted) {
         push({ id: uid(), kind: "halt", text: "Stopped." });
         return;
+      }
+      // Reflex: a rate-limited or unreachable provider should not end the run
+      // when the weaver still has another ready provider to spend.
+      down.add(choice.provider);
+      const others = configured.filter((id) => !down.has(id));
+      if (others.length) {
+        push({ id: uid(), kind: "reflex", text: `${PROVIDER_LABEL[choice.provider]} failed (${errText(error, cfg.apiKey).slice(0, 120)}). Trying the next provider.` });
+        continue;
       }
       push({ id: uid(), kind: "halt", text: errText(error, cfg.apiKey) });
       return;
@@ -287,7 +302,7 @@ export function rehearse() {
   const state = useBary.getState();
   if (state.running) return;
   const goal = state.goal.trim() || "A quiet one-page site";
-  const safe = goal.replace(/[&<>]/g, (ch) => ({ "&": "&", "<": "<", ">": ">" })[ch] ?? ch);
+  const safe = goal.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[ch] ?? ch);
   const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Rehearsal</title><body style="margin:0;background:#141210;color:#f3eadc;font-family:Georgia,serif"><main style="max-width:36rem;margin:0 auto;padding:3rem 1.25rem"><p style="letter-spacing:.14em;text-transform:uppercase;font:600 .72rem/1 sans-serif;color:#e08a4f">Rehearsal</p><h1 style="font-weight:500;font-size:2.4rem;line-height:1.05;margin:.4rem 0 1rem">The harness wrote this without calling a model.</h1><p style="font-size:1.05rem;line-height:1.5;color:#a39886">${safe}</p></main></body></html>`;
   push({ id: uid(), kind: "you", text: goal });
   push({ id: uid(), kind: "note", text: "Rehearsal. No provider was called. This is the shape of a run, not a model." });
@@ -418,11 +433,12 @@ export async function testProvider(id: ProviderId): Promise<string> {
   if (!isConfigured(id, cfg)) return "Finish the fields for this provider first.";
   const limits = { ...cfg };
   if (id === "openrouter" && state.settings.openrouterBoost) limits.rpd = Math.max(limits.rpd, 1000);
-  const gate = allowCall(usageFor(id), limits, 64, estimateNeurons(limits, 32, 32));
+  const gate = allowCall(usageFor(id), limits, 320, estimateNeurons(limits, 64, 256));
   if (!gate.ok) return gate.reason;
   useBary.setState({ running: true, status: "Testing key" });
   try {
-    const result = await dispatch(id, cfg, 0, 32, [{ role: "user", content: "Reply with exactly: ready" }]);
+    // 256, not 32: reasoning models (gpt-oss) can spend a tiny budget thinking and return nothing.
+    const result = await dispatch(id, cfg, 0, 256, [{ role: "user", content: "Reply with exactly: ready" }]);
     record(id, result.promptTokens, result.completionTokens);
     const said = result.content.trim().slice(0, 140) || "(empty reply)";
     return `Reached ${cfg.model}. It said: ${said}`;

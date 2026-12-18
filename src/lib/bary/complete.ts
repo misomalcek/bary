@@ -22,6 +22,25 @@ export type CompleteResult = {
 
 const MODEL_RE = /^[@a-zA-Z0-9_.:/-]{1,120}$/;
 
+const ENV_KEY: Record<RelayProvider, string> = {
+  groq: "GROQ_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  cloudflare: "CLOUDFLARE_API_TOKEN",
+};
+
+/** Server-environment key for a provider. Server-only: call inside handlers. */
+function envSecret(name: string): string {
+  if (typeof process === "undefined") return "";
+  return (process.env[name] ?? "").trim();
+}
+
+/** Which providers the server can supply a key for, from its own environment. Booleans only — keys never reach the browser. */
+export const serverKeyStatus = createServerFn({ method: "GET" }).handler(async (): Promise<Record<RelayProvider, boolean>> => ({
+  groq: envSecret(ENV_KEY.groq).length > 0,
+  openrouter: envSecret(ENV_KEY.openrouter).length > 0,
+  cloudflare: envSecret(ENV_KEY.cloudflare).length > 0,
+}));
+
 function fail(message: string): never {
   throw new Error(message);
 }
@@ -33,7 +52,8 @@ export const completeChat = createServerFn({ method: "POST" })
       fail("That provider is not relayed.");
     }
     const apiKey = String(data.apiKey ?? "").trim();
-    if (apiKey.length < 8 || apiKey.length > 400 || /[\r\n]/.test(apiKey)) fail("Key looks wrong.");
+    // Empty is allowed: the handler falls back to the server's own environment key.
+    if ((apiKey.length > 0 && apiKey.length < 8) || apiKey.length > 400 || /[\r\n]/.test(apiKey)) fail("Key looks wrong.");
     const model = String(data.model ?? "").trim();
     if (!MODEL_RE.test(model)) fail("Model id is not allowed.");
     const accountId = String(data.accountId ?? "").trim();
@@ -56,15 +76,23 @@ export const completeChat = createServerFn({ method: "POST" })
     return { provider: data.provider, apiKey, accountId, model, temperature, maxTokens, messages };
   })
   .handler(async ({ data }): Promise<CompleteResult> => {
+    const apiKey = data.apiKey || envSecret(ENV_KEY[data.provider]);
+    if (!apiKey) {
+      fail(`No ${data.provider} key. Paste one under Keys, or set ${ENV_KEY[data.provider]} in the server environment.`);
+    }
+    const accountId = data.accountId || envSecret("CLOUDFLARE_ACCOUNT_ID");
+    if (data.provider === "cloudflare" && !/^[a-f0-9]{32}$/i.test(accountId)) {
+      fail("Cloudflare account id should be 32 hex characters.");
+    }
     const url =
       data.provider === "groq"
         ? "https://api.groq.com/openai/v1/chat/completions"
         : data.provider === "openrouter"
           ? "https://openrouter.ai/api/v1/chat/completions"
-          : `https://api.cloudflare.com/client/v4/accounts/${data.accountId}/ai/v1/chat/completions`;
+          : `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1/chat/completions`;
 
     const headers: Record<string, string> = {
-      Authorization: `Bearer ${data.apiKey}`,
+      Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     };
     if (data.provider === "openrouter") headers["X-Title"] = "Bary";
@@ -96,7 +124,7 @@ export const completeChat = createServerFn({ method: "POST" })
 
     if (!response.ok) {
       const retry = response.headers.get("retry-after");
-      const detail = redact(readError(parsed) || `HTTP ${response.status}`, data.apiKey);
+      const detail = redact(readError(parsed) || `HTTP ${response.status}`, apiKey);
       const wait = retry ? ` Retry after ${retry}s.` : "";
       fail(response.status === 429 ? `Rate limited. ${detail}${wait}` : detail);
     }
@@ -178,6 +206,8 @@ export async function callLocal(input: {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (input.apiKey.trim()) headers.Authorization = `Bearer ${input.apiKey.trim()}`;
   let response: Response;
+  const timeout = AbortSignal.timeout(50_000);
+  const signal = input.signal ? (typeof AbortSignal.any === "function" ? AbortSignal.any([input.signal, timeout]) : input.signal) : timeout;
   try {
     response = await fetch(url, {
       method: "POST",
@@ -188,7 +218,7 @@ export async function callLocal(input: {
         temperature: input.temperature,
         max_tokens: input.maxTokens,
       }),
-      signal: input.signal,
+      signal,
     });
   } catch {
     throw new Error(
