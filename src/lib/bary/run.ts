@@ -1,5 +1,5 @@
 import { callLocal, completeChat, type CompleteResult } from "@/lib/bary/complete";
-import { PROVIDER_LABEL, utcDay } from "@/lib/bary/catalog";
+import { clampedMaxTokens, nextModelFallback, PROVIDER_LABEL, utcDay } from "@/lib/bary/catalog";
 import {
   allowCall,
   analyze,
@@ -50,6 +50,20 @@ function errText(error: unknown, secret: string): string {
   return secret ? message.split(secret).join("…") : message;
 }
 
+function parseRetryAfter(text: string): number | null {
+  const match = /Retry after (\d+)s/i.exec(text);
+  return match ? Number(match[1]) : null;
+}
+
+async function sleepAbortable(ms: number, signal: AbortSignal): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (signal.aborted) return false;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(250, end - Date.now())));
+  }
+  return !signal.aborted;
+}
+
 export async function runGoal() {
   const start = useBary.getState();
   if (start.running) return;
@@ -84,6 +98,8 @@ async function loop(goal: string, signal: AbortSignal) {
   let nudged = false;
   let errors = 0;
   const down = new Set<ProviderId>();
+  const triedModels = new Set<string>();
+  let waitedOnce = false;
   const maxRounds = useBary.getState().settings.maxRounds;
 
   for (let round = 1; round <= maxRounds; round += 1) {
@@ -138,15 +154,41 @@ async function loop(goal: string, signal: AbortSignal) {
         push({ id: uid(), kind: "halt", text: "Stopped." });
         return;
       }
-      // Reflex: a rate-limited or unreachable provider should not end the run
-      // when the weaver still has another ready provider to spend.
+      // Reflex ladder, cheapest first: another provider (separate account
+      // bucket), then another model on this provider (separate per-model
+      // bucket), then one short wait out for a per-minute window to reset.
+      const text = errText(error, cfg.apiKey);
+      const isRate = /rate limited|429|too many|per-minute|token cap/i.test(text);
+      // GPT-OSS occasionally emits a harmony tool call despite having no tools
+      // ("Tool choice is none, but model called a tool") — same remedy: switch model.
+      const isToolFlake = /tool choice is none|model called a tool/i.test(text);
       down.add(choice.provider);
       const others = configured.filter((id) => !down.has(id));
       if (others.length) {
-        push({ id: uid(), kind: "reflex", text: `${PROVIDER_LABEL[choice.provider]} failed (${errText(error, cfg.apiKey).slice(0, 120)}). Trying the next provider.` });
+        push({ id: uid(), kind: "reflex", text: `${PROVIDER_LABEL[choice.provider]} failed (${text.slice(0, 120)}). Trying the next provider.` });
         continue;
       }
-      push({ id: uid(), kind: "halt", text: errText(error, cfg.apiKey) });
+      triedModels.add(cfg.model);
+      const fallback = isRate || isToolFlake ? nextModelFallback(choice.provider, cfg.model, triedModels) : null;
+      if (fallback) {
+        triedModels.add(fallback);
+        useBary.getState().patchProvider(choice.provider, { model: fallback });
+        down.delete(choice.provider);
+        push({ id: uid(), kind: "reflex", text: isToolFlake && !isRate ? `${cfg.model} emitted a tool call it does not have. Retrying on ${fallback}.` : `${PROVIDER_LABEL[choice.provider]} rate-limited on ${cfg.model}. Retrying on ${fallback} — free-tier buckets are per model.` });
+        continue;
+      }
+      const waitS = isRate && !waitedOnce ? parseRetryAfter(text) : null;
+      if (waitS !== null && waitS <= 20) {
+        waitedOnce = true;
+        down.delete(choice.provider);
+        push({ id: uid(), kind: "reflex", text: `Rate limited. Waiting ${waitS}s for the per-minute window, then retrying once.` });
+        if (!(await sleepAbortable(waitS * 1000 + 500, signal))) {
+          push({ id: uid(), kind: "halt", text: "Stopped." });
+          return;
+        }
+        continue;
+      }
+      push({ id: uid(), kind: "halt", text });
       return;
     }
 
@@ -223,7 +265,10 @@ function pickAffordable(order: ProviderId[], goal: string, history: ChatMessage[
   for (const provider of order) {
     const cfg = { ...state.providers[provider] };
     if (provider === "openrouter" && state.settings.openrouterBoost) cfg.rpd = Math.max(cfg.rpd, 1000);
-    const chars = goal.length + history.reduce((sum, message) => sum + message.content.length, 0) + 700;
+    // +2600 chars allowance for the system prompt, ghost memory, file manifest
+    // and provider template overhead (gpt-oss adds ~60 tokens before counting) —
+    // under-counting here is what lets a call surprise the per-minute token cap.
+    const chars = goal.length + history.reduce((sum, message) => sum + message.content.length, 0) + 2600;
     const estTokens = estimateTokens(chars, state.settings.maxTokens);
     const gate = allowCall(usageFor(provider), cfg, estTokens, estimateNeurons(cfg, estTokens, state.settings.maxTokens));
     if (gate.ok) return { provider, reason: provider === order[0] ? "" : skipped };
@@ -270,18 +315,19 @@ async function dispatch(
   messages: ChatMessage[],
   signal?: AbortSignal,
 ): Promise<CompleteResult> {
+  const out = clampedMaxTokens(provider, cfg.model, maxTokens);
   if (provider === "local") {
-    return callLocal({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, temperature: temp, maxTokens, messages, signal });
+    return callLocal({ baseUrl: cfg.baseUrl, apiKey: cfg.apiKey, model: cfg.model, temperature: temp, maxTokens: out, messages, signal });
   }
   return completeChat({
-    data: { provider, apiKey: cfg.apiKey, accountId: cfg.accountId, model: cfg.model, temperature: temp, maxTokens, messages },
+    data: { provider, apiKey: cfg.apiKey, accountId: cfg.accountId, model: cfg.model, temperature: temp, maxTokens: out, messages },
     signal,
   });
 }
 
 function systemPrompt(files: VFile[], ghost: ReturnType<typeof useBary.getState>["ghost"], provider: ProviderId, model: string): string {
   return [
-    "You are Bary, a file harness. Change the project only with JSON actions. No prose, no markdown.",
+    "You are Bary, a file harness. Change the project only with JSON actions. No prose, no markdown. You have no tools available — never emit tool calls, JSON text only.",
     '{"tool":"write_file","path":"index.html","content":"..."}',
     '{"tool":"read_file","path":"..."} {"tool":"edit_file","path":"...","find":"exact","replace":"exact"}',
     '{"tool":"list_files"} {"tool":"grep","query":"..."}',

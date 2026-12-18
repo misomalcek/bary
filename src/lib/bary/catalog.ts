@@ -51,6 +51,29 @@ export const MODEL_HINTS: Record<ProviderId, ModelHint[]> = {
   local: [{ id: "llama3.2", note: "Whatever your server actually serves." }],
 };
 
+/**
+ * Next untried model on the same provider. Free-tier buckets are per-model
+ * (verified against Groq's x-ratelimit headers: 100 req/day and 8,000 tok/min
+ * per model), so a rate-limited model can fail over within its own provider.
+ */
+export function nextModelFallback(provider: ProviderId, current: string, tried: ReadonlySet<string>): string | null {
+  return MODEL_HINTS[provider].map((hint) => hint.id).find((id) => id !== current && !tried.has(id)) ?? null;
+}
+
+/**
+ * Per-model output clamp, from Groq's live headers/errors: Qwen models cap at
+ * 1,000 output tokens/min, so requesting more 429s on the second round inside
+ * a minute. GPT-OSS models instead spend output on hidden reasoning and can
+ * return empty at 1,200 — they need the larger floor. Small utility calls
+ * (Quinn/Shake/test, wanted < 1000) are left untouched.
+ */
+export function clampedMaxTokens(provider: ProviderId, model: string, wanted: number): number {
+  if (provider !== "groq") return wanted;
+  if (model.includes("qwen")) return Math.min(wanted, 1000);
+  if (model.includes("gpt-oss") && wanted >= 1000) return Math.max(wanted, 2000);
+  return wanted;
+}
+
 export function emptyUsage(): Usage {
   return { requests: 0, tokens: 0, neurons: 0, stamps: [] };
 }
@@ -131,7 +154,7 @@ export function defaultSettings(): Settings {
   return {
     route: "weaver",
     maxRounds: 6,
-    maxTokens: 1200,
+    maxTokens: 2000,
     preferLocalForCode: true,
     openrouterBoost: false,
   };

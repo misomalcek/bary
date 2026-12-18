@@ -28,17 +28,52 @@ const ENV_KEY: Record<RelayProvider, string> = {
   cloudflare: "CLOUDFLARE_API_TOKEN",
 };
 
-/** Server-environment key for a provider. Server-only: call inside handlers. */
-function envSecret(name: string): string {
+/**
+ * Server-environment key for a provider. Server-only: call inside handlers.
+ * Falls back to `.env.local` / `.env` because Vite's dev SSR does not inject
+ * dotenv files into `process.env` — a key that only lives in a file would
+ * otherwise be invisible here (a shell-exported key works either way).
+ */
+let envFileCache: Record<string, string> | null = null;
+
+async function envFileVars(): Promise<Record<string, string>> {
+  if (envFileCache) return envFileCache;
+  const vars: Record<string, string> = {};
+  try {
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    for (const name of [".env.local", ".env"]) {
+      try {
+        const text = fs.readFileSync(path.join(process.cwd(), name), "utf8");
+        for (const line of text.split(/\r?\n/)) {
+          const match = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/.exec(line.trim());
+          if (!match) continue;
+          const value = match[2].trim().replace(/^["']|["']$/g, "");
+          if (!(match[1] in vars) && value) vars[match[1]] = value;
+        }
+      } catch {
+        /* no env file — shell environment only */
+      }
+    }
+  } catch {
+    /* not a Node runtime */
+  }
+  envFileCache = vars;
+  return vars;
+}
+
+async function envSecret(name: string): Promise<string> {
   if (typeof process === "undefined") return "";
-  return (process.env[name] ?? "").trim();
+  const fromProcess = (process.env[name] ?? "").trim();
+  if (fromProcess) return fromProcess;
+  return (await envFileVars())[name] ?? "";
 }
 
 /** Which providers the server can supply a key for, from its own environment. Booleans only — keys never reach the browser. */
 export const serverKeyStatus = createServerFn({ method: "GET" }).handler(async (): Promise<Record<RelayProvider, boolean>> => ({
-  groq: envSecret(ENV_KEY.groq).length > 0,
-  openrouter: envSecret(ENV_KEY.openrouter).length > 0,
-  cloudflare: envSecret(ENV_KEY.cloudflare).length > 0,
+  groq: (await envSecret(ENV_KEY.groq)).length > 0,
+  openrouter: (await envSecret(ENV_KEY.openrouter)).length > 0,
+  cloudflare: (await envSecret(ENV_KEY.cloudflare)).length > 0,
 }));
 
 function fail(message: string): never {
@@ -76,11 +111,11 @@ export const completeChat = createServerFn({ method: "POST" })
     return { provider: data.provider, apiKey, accountId, model, temperature, maxTokens, messages };
   })
   .handler(async ({ data }): Promise<CompleteResult> => {
-    const apiKey = data.apiKey || envSecret(ENV_KEY[data.provider]);
+    const apiKey = data.apiKey || (await envSecret(ENV_KEY[data.provider]));
     if (!apiKey) {
       fail(`No ${data.provider} key. Paste one under Keys, or set ${ENV_KEY[data.provider]} in the server environment.`);
     }
-    const accountId = data.accountId || envSecret("CLOUDFLARE_ACCOUNT_ID");
+    const accountId = data.accountId || (await envSecret("CLOUDFLARE_ACCOUNT_ID"));
     if (data.provider === "cloudflare" && !/^[a-f0-9]{32}$/i.test(accountId)) {
       fail("Cloudflare account id should be 32 hex characters.");
     }

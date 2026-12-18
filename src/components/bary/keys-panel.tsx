@@ -210,7 +210,7 @@ function Cap({ label, value, onChange }: { label: string; value: number; onChang
 }
 
 function blurb(id: ProviderId): string {
-  if (id === "groq") return "Fastest free loop. Default model is gpt-oss-20b. A test or a round both count against the daily 100.";
+  if (id === "groq") return "Fastest free loop. Default model is gpt-oss-20b. A test or a round both count against the daily 100 per model. Qwen caps output at 1,000 tokens/min — Bary clamps its requests and fails over to GPT-OSS if it trips.";
   if (id === "openrouter") return "Use a model id that ends in :free. Fifty requests a day unless you have bought credits.";
   if (id === "cloudflare") return "Workers AI token plus the 32-character account id. gpt-oss-20b spends fewer neurons than 120b.";
   return "OpenAI-compatible URL. From a phone, use the computer’s LAN address — localhost is the phone itself. Ollama needs OLLAMA_ORIGINS to allow this site.";

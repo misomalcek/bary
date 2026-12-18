@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { applyAction, isConfigured, parseActions } from "./policy.ts";
-import { defaultProvider } from "./catalog.ts";
+import { clampedMaxTokens, defaultProvider, nextModelFallback } from "./catalog.ts";
 
 describe("parseActions", () => {
   test("fenced JSON actions are applied once, not twice", () => {
@@ -32,6 +32,31 @@ describe("parseActions", () => {
     const actions = parseActions(text);
     assert.equal(actions.length, 1);
     assert.equal(actions[0].tool, "done");
+  });
+});
+
+describe("clampedMaxTokens", () => {
+  test("Qwen output is clamped to its 1,000/min OTPM bucket", () => {
+    assert.equal(clampedMaxTokens("groq", "qwen/qwen3.8-27b", 2000), 1000);
+    assert.equal(clampedMaxTokens("groq", "qwen/qwen3.8-27b", 400), 400);
+  });
+
+  test("GPT-OSS reasoning models get a floor, small utility calls do not", () => {
+    assert.equal(clampedMaxTokens("groq", "openai/gpt-oss-20b", 1200), 2000);
+    assert.equal(clampedMaxTokens("groq", "openai/gpt-oss-120b", 256), 256);
+    assert.equal(clampedMaxTokens("openrouter", "openai/gpt-oss-20b", 1200), 1200);
+  });
+});
+
+describe("nextModelFallback", () => {
+  test("rate-limited Qwen falls over to another Groq model", () => {
+    assert.equal(nextModelFallback("groq", "qwen/qwen3.8-27b", new Set(["qwen/qwen3.8-27b"])), "openai/gpt-oss-20b");
+  });
+
+  test("tried models are skipped, and local has nowhere to fall over to", () => {
+    const tried = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
+    assert.equal(nextModelFallback("groq", "openai/gpt-oss-20b", tried), "qwen/qwen3.8-27b");
+    assert.equal(nextModelFallback("local", "llama3.2", new Set(["llama3.2"])), null);
   });
 });
 
