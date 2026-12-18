@@ -1,0 +1,84 @@
+/* Dark warm theme */
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: #1a1a1a;
+  color: #e0d7c4;
+}
+header {
+  padding: 1rem;
+  background: #2b1e0f;
+  text-align: center;
+}
+.subtitle {
+  font-size: 1rem;
+  color: #b08d57;
+}
+.generated-on {
+  font-size: 0.9rem;
+  color: #b08d57;
+}
+#clock {
+  font-family: monospace;
+}
+nav ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+}
+nav a {
+  color: #e0d7c4;
+  text-decoration: none;
+  padding: 0.3rem 0.6rem;
+  background: #3a2b15;
+  border-radius: 4px;
+}
+nav a:hover {
+  background: #4b3c1e;
+}
+#filter {
+  display: block;
+  margin: 1rem auto;
+  padding: 0.5rem;
+  width: 90%;
+  max-width: 400px;
+  background: #2b1e0f;
+  color: #e0d7c4;
+  border: 1px solid #4b3c1e;
+  border-radius: 4px;
+}
+#copy-summary {
+  display: block;
+  margin: 0 auto 1rem;
+  padding: 0.5rem 1rem;
+  background: #b08d57;
+  color: #1a1a1a;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+#copy-summary:hover {
+  background: #c9a56b;
+}
+section {
+  margin: 1rem;
+  padding: 1rem;
+  background: #2b1e0f;
+  border-radius: 6px;
+}
+section h2 {
+  font-family: Georgia, serif;
+  color: #b08d57;
+}
+.section-body {
+  margin-top: 0.5rem;
+}
+@media (max-width: 390px) {
+  nav ul {
+    flex-direction: column;
+    align-items: center;
+  }
+}

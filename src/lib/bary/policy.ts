@@ -115,6 +115,17 @@ export function rankProviders(
   return { order, zone: wantsLocal && profile.zone === "weaver" ? "local" : profile.zone, reason };
 }
 
+/**
+ * The usage bucket a call should be gated against. Groq's free buckets are
+ * per-model, so after a model failover the new model starts fresh; other
+ * providers are account-wide. Pre-existing ledgers without per-model data
+ * fall back to the provider aggregate.
+ */
+export function bucketUsage(provider: ProviderId, usage: Usage, model: string): Usage {
+  if (provider !== "groq" || !usage.models) return usage;
+  return usage.models[model] ?? { requests: 0, tokens: 0, neurons: 0, stamps: [] };
+}
+
 export function allowCall(
   usage: Usage,
   cfg: ProviderConfig,
@@ -144,7 +155,10 @@ export function allowCall(
 }
 
 export function estimateTokens(chars: number, maxTokens: number): number {
-  return Math.ceil(chars / 4) + maxTokens;
+  // Expected completion is well under the cap on write rounds (~55% observed);
+  // gating on the full cap false-halts long runs. A real 429 is recoverable
+  // via the reflex ladder, so the governor estimates the mean, not the max.
+  return Math.ceil(chars / 4) + Math.ceil((maxTokens * 55) / 100);
 }
 
 export function estimateNeurons(cfg: ProviderConfig, promptTokens: number, completionTokens: number): number {

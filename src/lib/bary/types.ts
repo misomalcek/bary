@@ -19,7 +19,14 @@ export type VFile = { path: string; content: string };
 
 export type Stamp = { t: number; tokens: number; neurons: number };
 
-export type Usage = { requests: number; tokens: number; neurons: number; stamps: Stamp[] };
+export type Usage = {
+  requests: number;
+  tokens: number;
+  neurons: number;
+  stamps: Stamp[];
+  /** Per-model buckets (Groq limits are per model). Absent on pre-existing persisted ledgers. */
+  models?: Record<string, Usage>;
+};
 
 export type Ledger = { day: string; providers: Record<ProviderId, Usage> };
 

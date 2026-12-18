@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { applyAction, isConfigured, parseActions } from "./policy.ts";
+import { applyAction, bucketUsage, estimateTokens, isConfigured, parseActions } from "./policy.ts";
 import { clampedMaxTokens, defaultProvider, nextModelFallback } from "./catalog.ts";
 
 describe("parseActions", () => {
@@ -42,7 +42,7 @@ describe("clampedMaxTokens", () => {
   });
 
   test("GPT-OSS reasoning models get a floor, small utility calls do not", () => {
-    assert.equal(clampedMaxTokens("groq", "openai/gpt-oss-20b", 1200), 2000);
+    assert.equal(clampedMaxTokens("groq", "openai/gpt-oss-20b", 1200), 4096);
     assert.equal(clampedMaxTokens("groq", "openai/gpt-oss-120b", 256), 256);
     assert.equal(clampedMaxTokens("openrouter", "openai/gpt-oss-20b", 1200), 1200);
   });
@@ -57,6 +57,38 @@ describe("nextModelFallback", () => {
     const tried = new Set(["openai/gpt-oss-20b", "openai/gpt-oss-120b"]);
     assert.equal(nextModelFallback("groq", "openai/gpt-oss-20b", tried), "qwen/qwen3.8-27b");
     assert.equal(nextModelFallback("local", "llama3.2", new Set(["llama3.2"])), null);
+  });
+});
+
+describe("estimateTokens", () => {
+  test("estimates expected spend, not the full output cap", () => {
+    assert.equal(estimateTokens(4000, 2600), 1000 + 1430);
+    assert.equal(estimateTokens(0, 1000), 550);
+  });
+});
+
+describe("bucketUsage", () => {
+  const usage = {
+    requests: 40,
+    tokens: 9000,
+    neurons: 0,
+    stamps: [{ t: 1, tokens: 9000, neurons: 0 }],
+    models: {
+      "openai/gpt-oss-20b": { requests: 40, tokens: 9000, neurons: 0, stamps: [{ t: 1, tokens: 9000, neurons: 0 }] },
+    },
+  };
+
+  test("Groq gates per model: a fresh model after failover starts with clean buckets", () => {
+    const fresh = bucketUsage("groq", usage, "openai/gpt-oss-120b");
+    assert.equal(fresh.requests, 0);
+    assert.equal(fresh.tokens, 0);
+    assert.equal(bucketUsage("groq", usage, "openai/gpt-oss-20b").tokens, 9000);
+  });
+
+  test("other providers and legacy ledgers stay on the provider aggregate", () => {
+    assert.equal(bucketUsage("openrouter", usage, "z-ai/glm-5.3:free").tokens, 9000);
+    const legacy = { requests: 7, tokens: 700, neurons: 0, stamps: [] };
+    assert.equal(bucketUsage("groq", legacy, "openai/gpt-oss-120b").tokens, 700);
   });
 });
 

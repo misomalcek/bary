@@ -70,7 +70,7 @@ export function nextModelFallback(provider: ProviderId, current: string, tried: 
 export function clampedMaxTokens(provider: ProviderId, model: string, wanted: number): number {
   if (provider !== "groq") return wanted;
   if (model.includes("qwen")) return Math.min(wanted, 1000);
-  if (model.includes("gpt-oss") && wanted >= 1000) return Math.max(wanted, 2000);
+  if (model.includes("gpt-oss") && wanted >= 1000) return Math.max(wanted, 4096);
   return wanted;
 }
 

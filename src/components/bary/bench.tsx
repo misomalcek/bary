@@ -74,7 +74,7 @@ export function Bench() {
             Shake
           </Button>
           <div className="flex items-center gap-1" role="group" aria-label="Round cap">
-            {[4, 6, 8].map((value) => (
+            {[4, 6, 8, 12].map((value) => (
               <button
                 key={value}
                 type="button"

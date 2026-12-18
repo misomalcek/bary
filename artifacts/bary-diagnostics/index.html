@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bary Diagnostics</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<h1>Bary Diagnostics</h1>
+<p class="subtitle">reflexive builder</p>
+<p class="generated-on">generated-on: 18 Dec 2026</p>
+<p id="clock">00:00:00</p>
+</header>
+<nav>
+<ul>
+<li><a href="#provider-buckets">#provider-buckets</a></li>
+<li><a href="#reflex-ladder">#reflex-ladder</a></li>
+<li><a href="#governor">#governor</a></li>
+<li><a href="#ghost-memory">#ghost-memory</a></li>
+<li><a href="#tools-safety">#tools-safety</a></li>
+<li><a href="#field-evidence">#field-evidence</a></li>
+<li><a href="#known-gaps">#known-gaps</a></li>
+</ul>
+</nav>
+<input id="filter" type="text" placeholder="Filter providers...">
+<button id="copy-summary" type="button">Copy summary</button>
+<section id="provider-buckets">
+<h2>Provider Buckets</h2>
+<div class="section-body">
+<table>
+<thead>
+<tr><th>Provider</th><th>Quota</th><th>Rate</th></tr>
+</thead>
+<tbody id="provider-rows">
+<tr><td>Groq</td><td>100 per day</td><td>8,000 tok/min per model</td></tr>
+<tr><td>Qwen (Groq)</td><td>output cap 1,000 tok/min</td><td></td></tr>
+<tr><td>GPT-OSS</td><td>hidden reasoning budget, 4,096 floor in Bary</td><td></td></tr>
+<tr><td>OpenRouter</td><td>free 50/day (1,000 with bought credits)</td><td></td></tr>
+<tr><td>Cloudflare</td><td>10,000 neurons/day</td><td></td></tr>
+<tr><td>Local</td><td>any OpenAI-compatible endpoint</td><td></td></tr>
+</tbody>
+</table>
+</div>
+</section>
+<!-- MARKER -->
+    <section id="known-gaps">
+        <h2>Known Gaps</h2>
+        <div class="section-body">
+            <label for="gap-audit"><input type="checkbox" class="gap-check" id="gap-audit"> dependency audit (6 GitHub vulnerabilities, 1 critical)</label><br>
+            <label for="gap-fonts"><input type="checkbox" class="gap-check" id="gap-fonts"> self-hosted fonts</label><br>
+            <label for="gap-otpm"><input type="checkbox" class="gap-check" id="gap-otpm"> per-model OTPM caps beyond Groq Qwen</label><br>
+            <label for="gap-parity"><input type="checkbox" class="gap-check" id="gap-parity"> automated TS/Rust parity checks</label>
+        </div>
+    </section>
+    <script src="script.js"></script>
+</body>
+</html>

@@ -4,6 +4,7 @@ import {
   allowCall,
   analyze,
   applyAction,
+  bucketUsage,
   estimateNeurons,
   estimateTokens,
   isConfigured,
@@ -75,7 +76,7 @@ export async function runGoal() {
   controller = new AbortController();
   useBary.setState({ running: true, status: "Routing" });
   push({ id: uid(), kind: "you", text: goal });
-  if (/\b(always|never)\b/i.test(goal)) {
+  if (/^\s*(always|never)\b/i.test(goal) || /\b(always|never)\s+(use|using|do|keep|avoid|write|build|include|forget)\b/i.test(goal)) {
     useBary.setState((state) => ({
       ghost: [
         ...state.ghost,
@@ -100,6 +101,7 @@ async function loop(goal: string, signal: AbortSignal) {
   const down = new Set<ProviderId>();
   const triedModels = new Set<string>();
   let waitedOnce = false;
+  let governorWaits = 0;
   const maxRounds = useBary.getState().settings.maxRounds;
 
   for (let round = 1; round <= maxRounds; round += 1) {
@@ -120,6 +122,21 @@ async function loop(goal: string, signal: AbortSignal) {
     }
     const ranked = rankProviders(profile, state.settings.route, state.settings.preferLocalForCode, configured);
     const choice = pickAffordable(ranked.order.filter((id) => !down.has(id)), goal, history);
+    if (!choice && governorWaits < 4) {
+      // Per-minute cap only: wait for the window to clear instead of halting.
+      // No request is spent while waiting, so the round is not consumed.
+      const waitMs = governorWaitMs(ranked.order.filter((id) => !down.has(id)), goal, history);
+      if (waitMs !== null && waitMs <= 65_000) {
+        governorWaits += 1;
+        push({ id: uid(), kind: "reflex", text: `Per-minute cap reached. Waiting ${Math.ceil(waitMs / 1000)}s for the window to clear — no request spent.` });
+        if (!(await sleepAbortable(waitMs, signal))) {
+          push({ id: uid(), kind: "halt", text: "Stopped." });
+          return;
+        }
+        round -= 1;
+        continue;
+      }
+    }
     if (!choice) {
       push({
         id: uid(),
@@ -131,6 +148,7 @@ async function loop(goal: string, signal: AbortSignal) {
       return;
     }
     const cfg = state.providers[choice.provider];
+    triedModels.add(cfg.model);
     push({
       id: uid(),
       kind: "round",
@@ -161,7 +179,7 @@ async function loop(goal: string, signal: AbortSignal) {
       const isRate = /rate limited|429|too many|per-minute|token cap/i.test(text);
       // GPT-OSS occasionally emits a harmony tool call despite having no tools
       // ("Tool choice is none, but model called a tool") — same remedy: switch model.
-      const isToolFlake = /tool choice is none|model called a tool/i.test(text);
+      const isToolFlake = /tool choice is none|model called a tool|parsing failed|failed_generation/i.test(text);
       down.add(choice.provider);
       const others = configured.filter((id) => !down.has(id));
       if (others.length) {
@@ -192,20 +210,36 @@ async function loop(goal: string, signal: AbortSignal) {
       return;
     }
 
-    record(choice.provider, result.promptTokens, result.completionTokens);
+    record(choice.provider, cfg.model, result.promptTokens, result.completionTokens);
     const actions = parseActions(result.content);
     const reflex = nextReflex(actions.length, nudged, errors);
     if (reflex === "nudge") {
       nudged = true;
+      const truncated = result.finishReason === "length";
       history.push({ role: "assistant", content: result.content.slice(0, 400) });
       history.push({
         role: "user",
-        content: "Reflex: no actions found. Reply with JSON actions only. Write the files, then done.",
+        content: truncated
+          ? "Reflex: your reply was cut off mid-file by the token cap, so no complete action arrived. Split the work: write the first half of the file now, ending with an obvious marker comment, then use edit_file to replace the marker with the second half. JSON actions only, no reasoning out loud."
+          : "Reflex: no actions found. Reply with JSON actions only. Write the files, then done.",
       });
-      push({ id: uid(), kind: "reflex", text: "No actions in that reply. One nudge, then it stops." });
+      push({ id: uid(), kind: "reflex", text: truncated ? "Reply was truncated mid-file. Nudging it to split the file into chunks." : "No actions in that reply. One nudge, then it stops." });
       continue;
     }
     if (reflex === "stop") {
+      if (actions.length === 0 && errors < 3) {
+        // This model will not produce actions (prose, or files too big for its
+        // budget) — rotate to an untried model on the same provider instead
+        // of ending a run the next model could finish.
+        const fallback = nextModelFallback(choice.provider, cfg.model, triedModels);
+        if (fallback && configured.includes(choice.provider)) {
+          triedModels.add(fallback);
+          useBary.getState().patchProvider(choice.provider, { model: fallback });
+          nudged = false;
+          push({ id: uid(), kind: "reflex", text: `No actions after the nudge on ${cfg.model}. Rotating to ${fallback} with a fresh nudge.` });
+          continue;
+        }
+      }
       push({
         id: uid(),
         kind: "halt",
@@ -269,8 +303,8 @@ function pickAffordable(order: ProviderId[], goal: string, history: ChatMessage[
     // and provider template overhead (gpt-oss adds ~60 tokens before counting) —
     // under-counting here is what lets a call surprise the per-minute token cap.
     const chars = goal.length + history.reduce((sum, message) => sum + message.content.length, 0) + 2600;
-    const estTokens = estimateTokens(chars, state.settings.maxTokens);
-    const gate = allowCall(usageFor(provider), cfg, estTokens, estimateNeurons(cfg, estTokens, state.settings.maxTokens));
+    const estTokens = estimateTokens(chars, clampedMaxTokens(provider, cfg.model, state.settings.maxTokens));
+    const gate = allowCall(effectiveUsage(provider, cfg.model), cfg, estTokens, estimateNeurons(cfg, estTokens, state.settings.maxTokens));
     if (gate.ok) return { provider, reason: provider === order[0] ? "" : skipped };
     skipped = `${PROVIDER_LABEL[provider]} skipped: ${gate.reason}`;
   }
@@ -283,7 +317,33 @@ function usageFor(id: ProviderId) {
   return { requests: 0, tokens: 0, neurons: 0, stamps: [] };
 }
 
-function record(provider: ProviderId, promptTokens: number, completionTokens: number) {
+/** Gate against the right bucket: per-model for Groq, per-provider otherwise. */
+function effectiveUsage(provider: ProviderId, model: string) {
+  return bucketUsage(provider, usageFor(provider), model);
+}
+
+/** If every candidate is blocked only by a per-minute cap, when does the earliest window clear? */
+function governorWaitMs(order: ProviderId[], goal: string, history: ChatMessage[]): number | null {
+  const state = useBary.getState();
+  const now = Date.now();
+  let best: number | null = null;
+  for (const provider of order) {
+    const cfg = { ...state.providers[provider] };
+    if (provider === "openrouter" && state.settings.openrouterBoost) cfg.rpd = Math.max(cfg.rpd, 1000);
+    const chars = goal.length + history.reduce((sum, message) => sum + message.content.length, 0) + 2600;
+    const estTokens = estimateTokens(chars, clampedMaxTokens(provider, cfg.model, state.settings.maxTokens));
+    const usage = effectiveUsage(provider, cfg.model);
+    const gate = allowCall(usage, cfg, estTokens, estimateNeurons(cfg, estTokens, state.settings.maxTokens));
+    if (gate.ok || !/per-minute|minute cap/i.test(gate.reason)) continue;
+    const stamps = usage.stamps.filter((stamp) => stamp.t >= now - 60_000);
+    if (!stamps.length) continue;
+    const wait = Math.min(...stamps.map((stamp) => stamp.t)) + 60_000 - now + 300;
+    if (wait > 0) best = best === null ? wait : Math.min(best, wait);
+  }
+  return best;
+}
+
+function record(provider: ProviderId, model: string, promptTokens: number, completionTokens: number) {
   const now = Date.now();
   useBary.setState((state) => {
     const day = utcDay();
@@ -298,10 +358,24 @@ function record(provider: ProviderId, promptTokens: number, completionTokens: nu
     const tokens = promptTokens + completionTokens;
     const neurons = estimateNeurons(state.providers[provider], promptTokens, completionTokens);
     const stamps = [...usage.stamps.filter((stamp) => stamp.t >= now - 60_000), { t: now, tokens, neurons }];
+    const modelUsage = usage.models?.[model] ?? { requests: 0, tokens: 0, neurons: 0, stamps: [] as typeof stamps };
+    const modelStamps = [...modelUsage.stamps.filter((stamp) => stamp.t >= now - 60_000), { t: now, tokens, neurons }];
     return {
       ledger: {
         day,
-        providers: { ...providers, [provider]: { requests: usage.requests + 1, tokens: usage.tokens + tokens, neurons: usage.neurons + neurons, stamps } },
+        providers: {
+          ...providers,
+          [provider]: {
+            requests: usage.requests + 1,
+            tokens: usage.tokens + tokens,
+            neurons: usage.neurons + neurons,
+            stamps,
+            models: {
+              ...(usage.models ?? {}),
+              [model]: { requests: modelUsage.requests + 1, tokens: modelUsage.tokens + tokens, neurons: modelUsage.neurons + neurons, stamps: modelStamps },
+            },
+          },
+        },
       },
     };
   });
@@ -332,7 +406,7 @@ function systemPrompt(files: VFile[], ghost: ReturnType<typeof useBary.getState>
     '{"tool":"read_file","path":"..."} {"tool":"edit_file","path":"...","find":"exact","replace":"exact"}',
     '{"tool":"list_files"} {"tool":"grep","query":"..."}',
     '{"tool":"remember","kind":"decision","content":"..."} {"tool":"done","summary":"one line"}',
-    "Remember kinds: decision, failure, emergence, preference. Finish in few rounds. Write complete files. find must match once.",
+    "Remember kinds: decision, failure, emergence, preference. Before done, remember any durable decision or failure from this run. Finish in few rounds. Write complete files. find must match once.",
     `Using ${provider} / ${model}.`,
     weightedGhost(ghost, 500),
     `Files:\n${manifest(files)}`,
@@ -414,7 +488,7 @@ async function quinn(configured: ProviderId[], signal: AbortSignal) {
     },
     { role: "user", content: `Goal: ${state.goal.slice(0, 400)}\n${files || "(empty project)"}` },
   ], signal);
-  record(choice.provider, result.promptTokens, result.completionTokens);
+  record(choice.provider, cfg.model, result.promptTokens, result.completionTokens);
   const actions = parseActions(result.content);
   if (!actions.length) {
     push({ id: uid(), kind: "note", text: result.content.slice(0, 700) || "Quinn returned nothing usable." });
@@ -452,8 +526,8 @@ async function shake(configured: ProviderId[], signal: AbortSignal) {
     dispatch(leftId, state.providers[leftId], 0.4, 220, messages, signal),
     dispatch(rightId, state.providers[rightId], 0.4, 220, messages, signal),
   ]);
-  record(leftId, left.promptTokens, left.completionTokens);
-  record(rightId, right.promptTokens, right.completionTokens);
+  record(leftId, state.providers[leftId].model, left.promptTokens, left.completionTokens);
+  record(rightId, state.providers[rightId].model, right.promptTokens, right.completionTokens);
   push({
     id: uid(),
     kind: "globe",
@@ -479,13 +553,13 @@ export async function testProvider(id: ProviderId): Promise<string> {
   if (!isConfigured(id, cfg)) return "Finish the fields for this provider first.";
   const limits = { ...cfg };
   if (id === "openrouter" && state.settings.openrouterBoost) limits.rpd = Math.max(limits.rpd, 1000);
-  const gate = allowCall(usageFor(id), limits, 320, estimateNeurons(limits, 64, 256));
+  const gate = allowCall(effectiveUsage(id, cfg.model), limits, 320, estimateNeurons(limits, 64, 256));
   if (!gate.ok) return gate.reason;
   useBary.setState({ running: true, status: "Testing key" });
   try {
     // 256, not 32: reasoning models (gpt-oss) can spend a tiny budget thinking and return nothing.
     const result = await dispatch(id, cfg, 0, 256, [{ role: "user", content: "Reply with exactly: ready" }]);
-    record(id, result.promptTokens, result.completionTokens);
+    record(id, cfg.model, result.promptTokens, result.completionTokens);
     const said = result.content.trim().slice(0, 140) || "(empty reply)";
     return `Reached ${cfg.model}. It said: ${said}`;
   } catch (error) {

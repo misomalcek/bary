@@ -69,12 +69,17 @@ export const useBary = create<BaryState>((set) => ({
       const day = utcDay();
       const ledger = state.ledger.day === day ? state.ledger : defaultLedger(day);
       const safe = Math.max(0, Math.min(100_000, Math.floor(requests) || 0));
+      const current = ledger.providers[id];
+      const model = state.providers[id].model;
+      const models = current.models
+        ? { ...current.models, [model]: { ...(current.models[model] ?? { requests: 0, tokens: 0, neurons: 0, stamps: [] }), requests: safe } }
+        : current.models;
       return {
         ledger: {
           day,
           providers: {
             ...ledger.providers,
-            [id]: { ...ledger.providers[id], requests: safe },
+            [id]: { ...current, requests: safe, models },
           },
         },
       };
